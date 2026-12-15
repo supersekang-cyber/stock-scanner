@@ -15,8 +15,11 @@
   const SPECIAL_OPEN = { "2027-01-04": 600 };   // 개장 지연일 → 분(10:00 = 600)
   const OPEN = 540, CLOSE = 930;                 // 09:00, 15:30
 
+  const AT = (typeof location !== "undefined" && /[?&]at=(\d\d):(\d\d)/.exec(location.search)) || null;  // 화면 점검용 시각 지정
   function kst(date) {
-    const t = new Date((date ? date.getTime() : Date.now()) + 9 * 3600 * 1000);
+    let base = date ? date.getTime() : Date.now();
+    if (AT && !date) { const n = new Date(base + 9 * 3600 * 1000); n.setUTCHours(+AT[1], +AT[2]); base = n.getTime() - 9 * 3600 * 1000; }
+    const t = new Date(base + 9 * 3600 * 1000);
     const iso = t.toISOString();
     return { date: iso.slice(0, 10), time: iso.slice(11, 19), minutes: t.getUTCHours() * 60 + t.getUTCMinutes() + t.getUTCSeconds() / 60,
       weekday: t.getUTCDay(), ms: t.getTime() };

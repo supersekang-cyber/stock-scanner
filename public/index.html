@@ -76,6 +76,13 @@ canvas.chart{width:100%;height:330px;display:block;background:#141518;border-rad
 #dist{width:100%;height:220px;background:var(--panel);border-radius:12px;display:block;margin-bottom:16px}
 .bt table{background:var(--panel);border-radius:12px;overflow:hidden}.bt th{cursor:pointer}
 .tag{font-size:11px;padding:2px 6px;border-radius:5px;background:#23272c;color:var(--sub)}.tag.t{background:rgba(229,72,77,.15);color:#f08a8a}.tag.s{background:rgba(62,142,247,.15);color:#8fb8f7}
+/* 오버나이트 */
+.onban{display:none;margin:10px 14px 0;padding:12px 14px;border-radius:10px;background:#1a1f2b;border:1px solid #2c3550;line-height:1.65}
+.onban b.h{font-size:14px;color:#c9d6ff}.onban .st{color:var(--sub);font-size:12px}
+.onban.go{background:#122a1b;border-color:#2b6b43}.onban.go b.h{color:var(--green2)}
+.onban table{margin-top:8px}.onban td{padding:5px 8px;border-bottom:1px solid #263042}
+.sz{font-size:10.5px;padding:1px 5px;border-radius:4px;margin-left:6px;background:#23272c;color:var(--sub)}
+.sz.m,.sz.l{background:rgba(34,180,94,.15);color:var(--green2)}
 /* 설정 */
 dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:20px;width:420px}
 dialog::backdrop{background:rgba(0,0,0,.6)}
@@ -102,6 +109,7 @@ dialog input,dialog textarea{width:100%;background:var(--panel2);border:1px soli
 <div class="wrap" id="liveView">
   <div class="left">
     <div class="filters" id="tabs"></div>
+    <div class="onban" id="onBanner"></div>
     <div class="filters">
       <input type="search" id="q" placeholder="종목명·코드">
       <select id="mkt"><option value="">전체 시장</option><option>KOSPI</option><option>KOSDAQ</option><option>관심</option></select>
@@ -200,6 +208,8 @@ async function ensureHistory(force) {
     b.avg_tv = tv / n;
     if ((b.avg_tv >= CFG.minTv * 1e8 && b.c[b.c.length - 1] >= 1000) || S.meta[code].market === "관심") active.push(code);
   }
+  const cnt = { KOSPI: 0, KOSDAQ: 0 }; S.rank = {};
+  for (const u of uni) if (cnt[u.market] !== undefined) S.rank[u.code] = ++cnt[u.market];
   Object.assign(S, { hist, active, cache: Object.fromEntries(active.map(c => [c, {}])), histKey: key, baseline: false, done: null, loading: false });
 }
 
@@ -228,7 +238,7 @@ async function scan(frac, useQuote, live) {
         change: q && q.change_pct != null ? q.change_pct : (price / pc - 1) * 100,
         tv: Math.round(price * b.v[n - 1] / 1e7) / 10, score: r.score, signal: r.signal, wy_stage: r.wy_stage, wy_label: r.wy_label,
         b_state: r.b_state, b_label: r.b_label, entry: r.entry, stop: r.stop, target: r.target,
-        prior_decline: !!(r.wy && r.wy.prior_decline) });
+        prior_decline: !!(r.wy && r.wy.prior_decline), size: sizeOf(code, m.market) });
     }
     if (i % 60 === 59) await sleep(0);
   }
@@ -244,11 +254,86 @@ async function scan(frac, useQuote, live) {
       if (old !== key) S.firstSeen[r.code] = stamp;
       S.prev[r.code] = key;
     }
+    overnightWatch(rows, stamp);
     S.baseline = true; S.events = S.events.slice(0, 200);
   }
   rows.forEach(r => r.since = S.firstSeen[r.code] || "");
   S.results = rows;
+  saveOvernight(rows);
   S.status.last = stamp; S.status.ms = Math.round(performance.now() - t0);
+}
+
+// ───────── 🌙 오버나이트 (종가 매수 → 다음 날 시가 매도) ─────────
+// 백테스트(2025-06~2026-12, 전 종목, 거래대금 10억+)에서 가장 좋았던 조건
+const isON = r => r.wy_stage === "breakout" && r.change >= 8 && r.change < 29;
+function sizeOf(code, market) {
+  const k = (S.rank || {})[code]; if (!k) return "";
+  if (market === "KOSPI") return k <= 300 ? "대형" : k <= 600 ? "중형" : "소형";
+  if (market === "KOSDAQ") return k <= 500 ? "대형" : k <= 1000 ? "중형" : "소형";
+  return "";
+}
+const ON_KEY = d => "on_pick_" + d;
+function saveOvernight(rows) {
+  const k = Data.kst(), ses = Data.session();
+  // 15:20 이후(종가 동시호가)부터 장 마감 후까지의 후보를 그날 매수 목록으로 저장
+  if (!((ses.phase === "open" && k.minutes >= 920) || ses.phase === "closed")) return;
+  const picks = rows.filter(isON).map(r => ({ code: r.code, name: r.name, price: r.price, change: r.change, size: r.size }));
+  try { localStorage.setItem(ON_KEY(k.date), JSON.stringify({ date: k.date, time: k.time, picks })); } catch (e) {}
+}
+function lastPicks() {   // 오늘 이전 가장 최근 저장분 (다음 날 아침 매도용)
+  const today = Data.kst().date; let best = null;
+  try { for (let i = 0; i < localStorage.length; i++) { const key = localStorage.key(i);
+    if (key.startsWith("on_pick_") && key.slice(8) < today && (!best || key > best)) best = key; }
+    return best ? JSON.parse(localStorage.getItem(best)) : null; } catch (e) { return null; }
+}
+function overnightWatch(rows, stamp) {
+  const k = Data.kst(); if (k.minutes < 915) return;
+  const on = rows.filter(isON);
+  S.onSeen = S.onSeen || {};
+  if (S.onSeen._date !== k.date) S.onSeen = { _date: k.date };
+  let fresh = 0;
+  for (const r of on) if (!S.onSeen[r.code]) {
+    S.onSeen[r.code] = 1;
+    if (S.onSeen._alerted) { fresh++; S.events.unshift({ time: stamp, code: r.code, name: r.name, price: r.price, msg: `🌙 오버나이트 후보 진입 (+${r.change.toFixed(1)}%)`, level: "buy", fresh: true }); }
+  }
+  if (!S.onSeen._alerted) {
+    S.onSeen._alerted = true;
+    S.events.unshift({ time: stamp, code: on[0] ? on[0].code : "", name: "🌙 오버나이트", price: null,
+      msg: on.length ? `후보 ${on.length}종목 — 15:20부터 종가 동시호가 매수` : "오늘은 후보가 없습니다", level: on.length ? "buy" : null, fresh: true });
+    if (ALERT) { beep(3); if (on.length && "Notification" in window && Notification.permission === "granted")
+      new Notification(`🌙 오버나이트 후보 ${on.length}종목`, { body: on.slice(0, 5).map(r => r.name).join(", ") + " · 15:20 종가 매수" }); }
+  }
+}
+function renderOnBanner() {
+  const el = $("#onBanner");
+  if (TAB !== "on") { el.style.display = "none"; return; }
+  el.style.display = "block";
+  const k = Data.kst(), ses = Data.session(), m = k.minutes;
+  let head, sub, go = false;
+  if (ses.phase === "pre" || (ses.phase === "open" && m < 570)) {
+    const p = lastPicks();
+    head = "☀ 오늘 시가 매도 대상 (어제 종가 매수분)";
+    sub = "08:30~09:00 시가 동시호가에 매도 주문 → 09:00 체결";
+    if (p && p.picks.length) {
+      sub += `<table>${p.picks.map(x => { const q = S.quotes[x.code]; const now = q ? q.price : null;
+        const g = now ? (now / x.price - 1) * 100 : null;
+        return `<tr><td>${x.name}</td><td class="small">${p.date} 매수 ${fmt(x.price)}</td><td>${now ? fmt(now) : "-"}</td>
+          <td class="${g > 0 ? "up" : g < 0 ? "down" : ""}">${g == null ? "" : (g > 0 ? "+" : "") + g.toFixed(2) + "%"}</td></tr>`; }).join("")}</table>`;
+    } else sub += "<br><span class='small'>저장된 어제 후보가 없습니다. (이 브라우저에서 어제 15:20 이후 화면을 열어 둔 경우에 저장됩니다)</span>";
+    go = true;
+  } else if (ses.phase === "open" && m < 915) {
+    head = "장중 미리보기"; sub = "현재가 기준으로 조건에 맞는 종목입니다. 장 막판까지 바뀌니 <b>15:15 이후</b>에 확정하세요.";
+  } else if (ses.phase === "open" && m < 920) {
+    head = "⏰ 매수 준비 (15:15~15:20)"; sub = "15:20 종가 동시호가가 시작되면 아래 종목을 종가로 매수 주문하세요."; go = true;
+  } else if (ses.phase === "open") {
+    head = "🟢 종가 동시호가 진행 중 (15:20~15:30)"; sub = "지금 매수 주문 → 15:30 종가로 체결. 내일 09:00 시가 동시호가에 매도."; go = true;
+  } else {
+    head = "오늘 종가 기준 확정 후보"; sub = "오늘 종가에 샀다면 → 내일 08:30~09:00 시가 동시호가에 매도. 내일 아침 이 탭에서 매도 대상을 다시 보여 드립니다.";
+  }
+  el.className = "onban" + (go ? " go" : "");
+  el.innerHTML = `<b class="h">${head}</b><br>${sub}
+    <div class="st" style="margin-top:6px">조건: ③ 돌파 단계 + 당일 +8% 이상(상한가 제외) + 20일 평균 거래대금 10억 이상 ·
+    과거 18개월 비용 후 평균 +0.34%/건 · 승률 43% · 중형주가 가장 좋았음(+0.45%). 투자 권유 아님.</div>`;
 }
 
 function eventMsg(r, old) {
@@ -300,6 +385,7 @@ async function tick() {
 // ───────── 화면 ─────────
 const TABS = [
   ["buy", "★ 매수 신호", r => r.signal === "buy"],
+  ["on", "🌙 오버나이트", r => isON(r)],
   ["pb", "④ 첫 눌림목", r => ["pullback", "pb_bounce", "approach"].includes(r.wy_stage)],
   ["brk", "③ 돌파·임박", r => ["breakout", "near_break"].includes(r.wy_stage)],
   ["spr", "② 스프링", r => r.wy_stage === "spring"],
@@ -321,15 +407,17 @@ function render() {
   $("#tabs").innerHTML = TABS.map(([k, l, f]) => `<button class="tab ${TAB === k ? "active" : ""}" data-k="${k}">${l}<span class="n">${base.filter(f).length}</span></button>`).join("");
   document.querySelectorAll(".tab").forEach(b => b.onclick = () => { TAB = b.dataset.k; render(); });
   const f = TABS.find(t => t[0] === TAB)[2], ms = +$("#minScore").value;
-  const rows = base.filter(r => f(r) && (TAB === "buy" || r.score >= ms) && (!$("#decline").checked || r.prior_decline) && (!$("#upOnly").checked || r.change > 0));
+  renderOnBanner();
+  const rows = base.filter(r => f(r) && (TAB === "buy" || TAB === "on" || r.score >= ms) && (!$("#decline").checked || r.prior_decline) && (!$("#upOnly").checked || r.change > 0));
   const emp = $("#empty");
+  if (TAB === "on") rows.sort((a, b) => b.change - a.change);
   emp.style.display = rows.length ? "none" : "block";
   if (!rows.length && !S.loading && S.results.length) emp.textContent = "조건에 맞는 종목이 없습니다.";
   $("#tbody").innerHTML = rows.slice(0, 400).map(r => {
     const key = `${r.signal}|${r.wy_stage}|${r.b_state}`;
     const fl = !firstRender && prevKeys[r.code] !== undefined && prevKeys[r.code] !== key ? "flash" : "";
     return `<tr data-c="${r.code}" class="${SEL === r.code ? "sel" : ""} ${fl}">
-      <td class="l"><span class="nm">${r.name}</span><span class="cd">${r.code} · ${r.market}</span></td>
+      <td class="l"><span class="nm">${r.name}</span><span class="cd">${r.code} · ${r.market}</span>${r.size ? `<span class="sz ${r.size === "중형" ? "m" : r.size === "대형" ? "l" : ""}">${r.size}</span>` : ""}</td>
       <td>${fmt(r.price)}</td><td class="${r.change > 0 ? "up" : r.change < 0 ? "down" : ""}">${r.change > 0 ? "+" : ""}${(+r.change).toFixed(2)}%</td>
       <td class="l">${wyBadge(r)}</td><td class="l">${r.b_label ? `<span class="badge b-b">${r.b_label}</span>` : '<span class="small">-</span>'}</td>
       <td class="l">${r.signal ? `<span class="sig ${r.signal}">${r.signal === "buy" ? "매수" : "관찰"}</span>` : ""}</td>
@@ -354,7 +442,7 @@ function renderFeed() {
   const evs = S.events;
   if (!evs.length) return;
   $("#feed").innerHTML = evs.map(e => `<div class="ev ${e.level || ""}" data-c="${e.code}"><span class="tm">${e.time}</span>
-    <span><b>${e.name}</b> <span class="small">${fmt(e.price)}</span><br><span class="msg">${e.msg}</span></span></div>`).join("");
+    <span><b>${e.name}</b> <span class="small">${e.price != null ? fmt(e.price) : ""}</span><br><span class="msg">${e.msg}</span></span></div>`).join("");
   document.querySelectorAll(".ev").forEach(d => d.onclick = () => openStock(d.dataset.c));
   const fresh = evs.filter(e => e.fresh); evs.forEach(e => e.fresh = false);
   if (ALERT && fresh.length) {
