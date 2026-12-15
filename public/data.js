@@ -1,11 +1,12 @@
 /* 시세 불러오기 · 장 시간 판단 · 설정 */
 (function (root) {
-  const DEFAULTS = { kospiN: 300, kosdaqN: 500, minTv: 10, interval: 15, history: 260, watchlist: "" }; // minTv: 억원
+  const ALL = 9999;   // 전 종목
+  const DEFAULTS = { kospiN: ALL, kosdaqN: ALL, minTv: 10, interval: 15, history: 260, watchlist: "" }; // minTv: 억원
   function loadCfg() {
-    try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem("scanner_cfg") || "{}")); }
+    try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem("scanner_cfg_v2") || "{}")); }
     catch (e) { return Object.assign({}, DEFAULTS); }
   }
-  function saveCfg(c) { try { localStorage.setItem("scanner_cfg", JSON.stringify(c)); } catch (e) {} }
+  function saveCfg(c) { try { localStorage.setItem("scanner_cfg_v2", JSON.stringify(c)); } catch (e) {} }
 
   // 휴장일 — 매년 KRX 공지 보고 추가
   const HOLIDAYS = new Set([
@@ -59,10 +60,11 @@
     const out = [];
     for (const [market, n] of [["KOSPI", cfg.kospiN], ["KOSDAQ", cfg.kosdaqN]]) {
       let got = 0;
-      for (let page = 1; got < n && page <= 20; page++) {
+      for (let page = 1; got < n && page <= 40; page++) {
         const j = await api({ t: "universe", market, page });
-        if (!j.stocks || !j.stocks.length) break;
+        if (!j.stocks) break;
         for (const s of j.stocks) { if (got >= n) break; out.push(s); got++; }
+        if ((j.raw ?? j.stocks.length) < 100) break;   // 마지막 페이지
       }
     }
     const have = new Set(out.map(s => s.code));
@@ -94,7 +96,7 @@
   async function fetchQuotes(codes) {
     const out = {};
     const chunks = [];
-    for (let i = 0; i < codes.length; i += 300) chunks.push(codes.slice(i, i + 300));
+    for (let i = 0; i < codes.length; i += 900) chunks.push(codes.slice(i, i + 900));
     const res = await Promise.allSettled(chunks.map(ch => api({ t: "quote", codes: ch.join(","), _: Math.floor(Date.now() / 5000) })));
     let err = null;
     for (const r of res) { if (r.status === "fulfilled") Object.assign(out, r.value); else err = r.reason; }

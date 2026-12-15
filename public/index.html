@@ -114,7 +114,7 @@ dialog input,dialog textarea{width:100%;background:var(--panel2);border:1px soli
         <th class="l">종목</th><th>현재가</th><th>등락률</th><th class="l">와이코프 단계</th><th class="l">b쉐입</th>
         <th class="l">신호</th><th>점수</th><th>진입 / 손절 / 목표</th><th>거래대금(억)</th><th>포착</th>
       </tr></thead><tbody id="tbody"></tbody></table>
-      <div class="empty" id="empty">종목과 일봉을 불러오는 중입니다… (처음엔 1~2분)</div>
+      <div class="empty" id="empty">코스피·코스닥 전 종목의 일봉을 불러오는 중입니다… (처음엔 2~3분)</div>
     </div>
   </div>
   <div class="right">
@@ -155,8 +155,8 @@ dialog input,dialog textarea{width:100%;background:var(--panel2);border:1px soli
 
 <dialog id="setDlg"><form method="dialog">
   <h3 style="margin:0 0 6px">설정</h3>
-  <label>KOSPI 시가총액 상위 몇 종목</label><input type="number" id="sKospi" min="0" max="900">
-  <label>KOSDAQ 시가총액 상위 몇 종목</label><input type="number" id="sKosdaq" min="0" max="1500">
+  <label>KOSPI 시가총액 상위 몇 종목 (9999 = 전 종목)</label><input type="number" id="sKospi" min="0" max="9999">
+  <label>KOSDAQ 시가총액 상위 몇 종목 (9999 = 전 종목)</label><input type="number" id="sKosdaq" min="0" max="9999">
   <label>20일 평균 거래대금 하한 (억원)</label><input type="number" id="sTv" min="0">
   <label>장중 갱신 주기 (초)</label><input type="number" id="sInt" min="5" max="120">
   <label>관심 종목코드 (항상 포함, 쉼표나 줄바꿈으로 구분)</label><textarea id="sWatch" rows="3" placeholder="005930, 000660"></textarea>
