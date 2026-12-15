@@ -28,10 +28,11 @@ async function universe(market, page) {
   const url = `https://m.stock.naver.com/api/stocks/marketValue/${market}?page=${page}&pageSize=100`;
   const j = JSON.parse(await getText(url));
   const items = j.stocks || (j.result && j.result.stocks) || [];
-  return items
+  const list = items
     .filter(it => (it.stockEndType || "stock").toLowerCase() === "stock")
     .map(it => ({ code: String(it.itemCode || it.reutersCode || it.code), name: it.stockName || it.itemName || "", market }))
-    .filter(it => CODE.test(it.code));
+    .filter(it => CODE.test(it.code) && !/스팩|SPAC/i.test(it.name));
+  return { stocks: list, raw: items.length };   // raw: 걸러내기 전 개수 (100 미만이면 마지막 페이지)
 }
 
 async function daily(code, count) {
@@ -79,9 +80,9 @@ module.exports = async (req, res) => {
     const codes = String(q.codes || "").split(",").filter(c => CODE.test(c));
     if (q.t === "universe") {
       const market = q.market === "KOSDAQ" ? "KOSDAQ" : "KOSPI";
-      const page = Math.max(1, Math.min(20, parseInt(q.page) || 1));
+      const page = Math.max(1, Math.min(40, parseInt(q.page) || 1));
       res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400");
-      return res.status(200).json({ stocks: await universe(market, page) });
+      return res.status(200).json(await universe(market, page));
     }
     if (q.t === "daily") {
       if (!codes.length || codes.length > 30) return res.status(400).json({ error: "codes 1~30개" });
@@ -93,7 +94,7 @@ module.exports = async (req, res) => {
       return res.status(200).json(out);
     }
     if (q.t === "quote") {
-      if (!codes.length || codes.length > 300) return res.status(400).json({ error: "codes 1~300개" });
+      if (!codes.length || codes.length > 1000) return res.status(400).json({ error: "codes 1~1000개" });
       res.setHeader("Cache-Control", "public, s-maxage=5");
       return res.status(200).json(await quotes(codes));
     }
