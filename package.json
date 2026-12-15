@@ -1,0 +1,7 @@
+{
+  "name": "stock-pattern-scanner",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  }
+}

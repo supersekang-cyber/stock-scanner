@@ -1,0 +1,12 @@
+{
+  "outputDirectory": "public",
+  "regions": [
+    "icn1"
+  ],
+  "functions": {
+    "api/naver.js": {
+      "maxDuration": 30
+    }
+  },
+  "cleanUrls": true
+}
