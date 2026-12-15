@@ -60,9 +60,12 @@ async function quotes(codes) {
       for (const it of area.datas || []) {
         const price = num(it.nv);
         if (!it.cd || !price) continue;
+        const prev = num(it.sv);
         out[it.cd] = {
           price, open: num(it.ov) || price, high: num(it.hv) || price, low: num(it.lv) || price,
-          volume: num(it.aq) || 0, prev_close: num(it.sv), change_pct: num(it.cr), status: it.ms || null,
+          // 네이버 cr 값은 부호가 없어서(하락도 +) 전일 종가로 직접 계산
+          volume: num(it.aq) || 0, prev_close: prev,
+          change_pct: prev ? Math.round((price / prev - 1) * 10000) / 100 : num(it.cr), status: it.ms || null,
         };
       }
     }
