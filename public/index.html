@@ -253,7 +253,8 @@ async function scan(frac, useQuote, live) {
       const m = S.meta[code] || {}, q = useQuote ? S.quotes[code] : null, n = b.c.length;
       const price = b.c[n - 1], pc = n > 1 ? b.c[n - 2] : price;
       rows.push({ code, name: m.name || code, market: m.market || "", price,
-        change: q && q.change_pct != null ? q.change_pct : (price / pc - 1) * 100,
+        // 등락률은 일봉의 전일 종가로 계산 (네이버 실시간 '전일가' 값이 실제 전일 종가와 다른 종목이 있음)
+        change: n > 1 ? (price / pc - 1) * 100 : (q && q.change_pct != null ? q.change_pct : 0),
         tv: Math.round(price * b.v[n - 1] / 1e7) / 10, score: r.score, signal: r.signal, wy_stage: r.wy_stage, wy_label: r.wy_label,
         b_state: r.b_state, b_label: r.b_label, entry: r.entry, stop: r.stop, target: r.target,
         prior_decline: !!(r.wy && r.wy.prior_decline), size: sizeOf(code, m.market) });
