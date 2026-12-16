@@ -62,7 +62,7 @@ canvas.chart{width:100%;height:330px;display:block;background:#141518;border-rad
 .ev{display:flex;gap:8px;padding:7px 0;border-bottom:1px solid #1f2226;cursor:pointer}.ev .tm{color:var(--dim);width:62px;flex:none}.ev.buy .msg{color:var(--green2);font-weight:600}
 .note{color:var(--dim);font-size:11px;padding:10px 16px 18px;line-height:1.6}
 /* 백테스트 */
-#btView{display:none;height:calc(100% - 56px);overflow:auto}
+#btView,#ptView{display:none;height:calc(100% - 56px);overflow:auto}
 .bt{max-width:1280px;margin:0 auto;padding:18px}
 .form{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;background:var(--panel);padding:14px;border-radius:12px}
 .form label{display:flex;flex-direction:column;gap:5px;color:var(--sub);font-size:12px}
@@ -94,7 +94,7 @@ dialog input,dialog textarea{width:100%;background:var(--panel2);border:1px soli
 <body>
 <div class="top">
   <div class="brand">매집 · 눌림목 · <b>b쉐입</b> 검색기</div>
-  <div class="views"><button class="active" data-v="live">실시간 검색</button><button data-v="bt">📊 과거 수익률 검증</button></div>
+  <div class="views"><button class="active" data-v="live">실시간 검색</button><button data-v="bt">📊 과거 수익률 검증</button><button data-v="pt">📒 모의투자</button></div>
   <div class="phase" id="phase"><span class="dot"></span><span id="phaseLabel">준비 중</span></div>
   <div class="meta">
     <span>현재 <b id="clock">-</b></span><span>최근 검색 <b id="last">-</b></span><span>대상 <b id="cnt">-</b></span>
@@ -138,6 +138,23 @@ dialog input,dialog textarea{width:100%;background:var(--panel2);border:1px soli
   </div>
 </div>
 
+<div id="ptView"><div class="bt">
+  <div class="small" style="margin-bottom:12px;line-height:1.7">매일 <b>🌙 오버나이트 후보</b>를 그날 <b>종가에 샀다고 치고</b>, 다음 거래일 <b>시가에 판</b> 모의투자 장부입니다.
+    후보·종가·시가 모두 실제 일봉 값이라 시작일부터 매번 똑같이 다시 계산되고, 다른 PC·휴대폰에서 열어도 같은 결과가 나옵니다. 그날 후보 종목에 같은 금액씩 나눠 투자한 것으로 계산합니다.</div>
+  <div class="form">
+    <label>모의투자 시작일<input type="date" id="ptStart"></label>
+    <div style="display:flex;gap:6px"><button class="btn" data-ps="today">오늘부터</button><button class="btn" data-ps="1">1개월 전부터</button><button class="btn" data-ps="3">3개월 전부터</button></div>
+    <label>하루 투자금 (만원)<input type="number" id="ptAmt" min="1" step="100"></label>
+    <label>왕복 비용 %<input type="number" id="ptCost" step="0.05" min="0"></label>
+  </div>
+  <div id="ptOut" style="margin-top:16px"></div>
+  <div class="note" style="padding:14px 0">
+    · 매수: 후보로 확정된 날 15:30 종가 / 매도: 다음 거래일 09:00 시가. 비용(수수료·세금·슬리피지 근사)은 거래마다 차감.<br>
+    · 장중(09:00~15:30)에 보이는 오늘 후보는 미리보기이고, 15:30 종가로 확정됩니다. 다음 날 09:00 시가가 나오면 자동으로 매도·수익률이 채워집니다.<br>
+    · 실제 체결가(동시호가 체결, 상·하한가, 거래정지)와 다를 수 있으며 투자 권유가 아닙니다.
+  </div>
+</div></div>
+
 <div id="btView"><div class="bt">
   <div class="sub small" style="margin-bottom:12px;line-height:1.7">고른 기간의 거래일마다 <b>그날 장 마감까지의 일봉만 보고</b> 검색기 조건을 그대로 적용합니다(미래 데이터 사용 안 함).
     걸린 종목을 샀다고 가정하고 손절·목표·보유기간 규칙대로 팔았을 때의 실제 수익률입니다. 실시간 검색에서 불러온 일봉을 그대로 씁니다.</div>
@@ -175,6 +192,7 @@ dialog input,dialog textarea{width:100%;background:var(--panel2);border:1px soli
 
 <script src="engine.js"></script>
 <script src="data.js"></script>
+<script src="paper.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const fmt = n => n == null ? "-" : Math.round(n).toLocaleString("ko-KR");
@@ -379,6 +397,7 @@ async function tick() {
   }
   renderStatus(); render(); renderFeed();
   if (SEL && S.status.phase === "open") openStock(SEL, true);
+  if ($("#ptView").style.display === "block") PT.render();
   setTimeout(tick, wait);
 }
 
@@ -621,6 +640,8 @@ document.querySelectorAll(".views button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".views button").forEach(x => x.classList.toggle("active", x === b));
   $("#liveView").style.display = b.dataset.v === "live" ? "grid" : "none";
   $("#btView").style.display = b.dataset.v === "bt" ? "block" : "none";
+  $("#ptView").style.display = b.dataset.v === "pt" ? "block" : "none";
+  if (b.dataset.v === "pt") PT.render();
 });
 ["#q", "#mkt", "#decline", "#upOnly"].forEach(s => $(s).addEventListener("input", render));
 $("#minScore").addEventListener("input", e => { $("#minScoreV").textContent = e.target.value; render(); });
@@ -640,6 +661,7 @@ $("#setDlg").addEventListener("close", async () => {
   S.histKey = null; S.results = []; render();
 });
 window.addEventListener("resize", () => SEL && openStock(SEL, true));
+PT.init();
 setInterval(() => { $("#clock").textContent = Data.kst().time + " KST"; }, 1000);
 tick();
 </script>
